@@ -27,16 +27,23 @@ jobs:
           echo "Latest Ruffle version: $VERSION"
 
       - name: Update index.html
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          # Only a plain semver goes into the page (the value is also used in sed patterns).
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Unexpected version: $VERSION"; exit 1; }
+          # Subresource Integrity hash of exactly the file the page will load.
+          HASH="sha384-$(curl -fsSL "https://unpkg.com/@ruffle-rs/ruffle@${VERSION}" | openssl dgst -sha384 -binary | openssl base64 -A)"
           # Update the comment marker
           sed -i "s|<!-- ruffle-version: [^>]* -->|<!-- ruffle-version: ${VERSION} -->|g" index.html
-          # Update the script src (handles both pinned and unpinned URLs)
-          sed -i "s|unpkg\.com/@ruffle-rs/ruffle[^\"]*|unpkg.com/@ruffle-rs/ruffle@${VERSION}|g" index.html
+          # Update the script tag (src, integrity and crossorigin together)
+          sed -i "s|^<script src=\"https://unpkg\.com/@ruffle-rs/ruffle[^\"]*\"[^>]*></script>|<script src=\"https://unpkg.com/@ruffle-rs/ruffle@${VERSION}\" integrity=\"${HASH}\" crossorigin=\"anonymous\"></script>|" index.html
           echo "Script tag is now:"
-          grep -o 'ruffle[^"]*' index.html | grep unpkg || true
+          grep 'unpkg.com/@ruffle-rs' index.html
 
       - name: Commit and push if changed
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -44,6 +51,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No version change — already up to date."
           else
-            git commit -m "chore: update Ruffle.rs to v${{ steps.version.outputs.version }}"
+            git commit -m "chore: update Ruffle.rs to v${VERSION}"
             git push
           fi
